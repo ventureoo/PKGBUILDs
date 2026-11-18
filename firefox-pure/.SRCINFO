@@ -1,6 +1,6 @@
 pkgbase = firefox-pure
 	pkgdesc = Fast, Private & Safe Web Browser
-	pkgver = 160.0
+	pkgver = 160.0.1
 	pkgrel = 1
 	url = https://www.firefox.com
 	arch = x86_64
@@ -57,19 +57,19 @@ pkgbase = firefox-pure
 	optdepends = libnotify: Notification integration
 	optdepends = xdg-desktop-portal: Screensharing with Wayland
 	provides = firefox
-	provides = firefox=160.0
+	provides = firefox=160.0.1
 	conflicts = firefox
 	options = !emptydirs
 	options = !lto
 	options = !makeflags
 	options = !ccache
-	source = https://archive.mozilla.org/pub/firefox/releases/160.0/source/firefox-160.0.source.tar.xz
+	source = https://archive.mozilla.org/pub/firefox/releases/160.0.1/source/firefox-160.0.1.source.tar.xz
 	source = firefox-symbolic.svg
 	source = firefox.desktop
 	source = org.mozilla.firefox.metainfo.xml
 	source = 0001-Install-under-remoting-name.patch
 	source = https://dev.gentoo.org/~juippis/mozilla/patchsets/firefox-160-patches-01.tar.xz
-	sha256sums = 2b23d2bf6716ea16b45c10aa5c275c78a1d7ff50ad53150809ab27424c58fd81
+	sha256sums = 7b9d95ddf24f7bbf5d0d05698bc02a66dac1eca438f80e093c5c76af7648b06d
 	sha256sums = cb00ea359d6daf37900102307be4f515f1b7ef9c98825c64cc55bb562449d0d8
 	sha256sums = 71fe797430198ac8c00b538dce537284cf526e48be0496698cf5a980d70c16da
 	sha256sums = 4e01a62e20026b67466943bad9dfba47874c5e1492375f8293aeb85ecedf2288
