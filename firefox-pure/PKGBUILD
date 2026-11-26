@@ -5,7 +5,7 @@
 # Contributor: Jakub Schmidtke <sjakub@gmail.com>
 
 pkgname=firefox-pure
-pkgver=160.0.1
+pkgver=161.0
 pkgrel=1
 pkgdesc="Fast, Private & Safe Web Browser"
 url="https://www.firefox.com"
@@ -85,12 +85,12 @@ source=(
   "https://dev.gentoo.org/~juippis/mozilla/patchsets/firefox-${pkgver%%.*}-patches-01.tar.xz"
 )
 sha256sums=(
-  '7b9d95ddf24f7bbf5d0d05698bc02a66dac1eca438f80e093c5c76af7648b06d'
+  'c649de11e4dc6266bc905ce4b33eb8672a1947c2e210ec53dce285cb86296a5a'
   'cb00ea359d6daf37900102307be4f515f1b7ef9c98825c64cc55bb562449d0d8'
   '71fe797430198ac8c00b538dce537284cf526e48be0496698cf5a980d70c16da'
   '4e01a62e20026b67466943bad9dfba47874c5e1492375f8293aeb85ecedf2288'
   'a7364ddb3b6eab922873f35731ed5cfb61e8022a35d54edd2f80b95a4f5625ed'
-  '88fcb9d4b78cde51b5fc8380b5a9ea38c43c56a770d363a922e5c71f8f787278'
+  '1581b48d63f7da35f78d6bd25eb039761cf814de5d5d0a08fd5dc7b7e915be02'
 )
 
 prepare() {
