@@ -63,7 +63,6 @@ makedepends=(
   zip
 )
 optdepends=(
-  'firefox-i18n: Localizations'
   'hunspell-dictionary: Spell checking, American English'
   'libnotify: Notification integration'
   'xdg-desktop-portal: Screensharing with Wayland'
