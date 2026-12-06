@@ -1,4 +1,4 @@
-From 879f4f41eb8c05f8ec2f29727a1be65a9bbd0ca6 Mon Sep 17 00:00:00 2001
+From df2c924d769a9e5fa5a1955b2aff973b6abf8153 Mon Sep 17 00:00:00 2001
 From: Andrew Eikum <aeikum@codeweavers.com>
 Date: Fri, 7 Feb 2025 22:27:12 +0300
 Subject: [PATCH 3/5] wineboot: On prefix upgrade, update win10 build number
@@ -9,10 +9,10 @@ Signed-off-by: Vasiliy Stelmachenok <ventureo@cachyos.org>
  1 file changed, 38 insertions(+)
 
 diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
-index aa91d01c92f..523e7859d78 100644
+index 65b402eb5e3..12b4c1495d6 100644
 --- a/programs/wineboot/wineboot.c
 +++ b/programs/wineboot/wineboot.c
-@@ -1653,6 +1653,43 @@ static void update_user_profile(void)
+@@ -1694,6 +1694,43 @@ static void update_user_profile(void)
      LocalFree(sid);
  }
  
@@ -56,7 +56,7 @@ index aa91d01c92f..523e7859d78 100644
  /* execute rundll32 on the wine.inf file if necessary */
  static void update_wineprefix( BOOL force )
  {
-@@ -1707,6 +1744,7 @@ static void update_wineprefix( BOOL force )
+@@ -1748,6 +1785,7 @@ static void update_wineprefix( BOOL force )
          }
          install_root_pnp_devices();
          update_user_profile();
@@ -65,5 +65,5 @@ index aa91d01c92f..523e7859d78 100644
          TRACE( "wine: configuration in %s has been updated.\n", debugstr_w(prettyprint_configdir()) );
      }
 -- 
-2.54.0
+2.56.1
 

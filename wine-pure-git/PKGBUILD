@@ -6,7 +6,7 @@
 # Contributor: Giovanni Scafora <giovanni@archlinux.org>
 
 pkgname=wine-pure-git
-pkgver=11.18.r287.gabc6aebd55b
+pkgver=12.0rc1.r0.g42c95e676ec
 pkgrel=1
 source=(
   "git+https://gitlab.winehq.org/wine/wine.git"
@@ -26,29 +26,39 @@ source=(
   Configure-Enforce-4-byte-stack-alignment-on-clang-for-PE-builds.patch
   10108.patch
   10829.patch
+  12751.patch
+  12754.patch
+  12755.patch
+  12793.patch
+  12870.patch
+  12894.patch
   kernelbase-Handle-misaligned-stack-in-OpenThread.patch
-  proton-em-winewayland.patch
 )
 sha256sums=(
   'SKIP'
   'SKIP'
   '9901a5ee619f24662b241672a7358364617227937d5f6d3126f70528ee5111e7'
   '6dfdefec305024ca11f35ad7536565f5551f09119dda2028f194aee8f77077a4'
-  'bcd2e27ff0b3064bbc874fe4cd2d9ad02cab4dc4e4b03ad70e8432a930c6174c'
+  '738f241ee48a09230ae62ba2dc3e08f54f9151f313aa6857ff45d45de64d3c96'
   '7f524fff2146871019dd4d8dfb278dec6bb4dec71870d3ddfb5a7004c29a6f57'
-  '0976f1e01bd32242179e2e2da6f4059c4166f5b8da3ae9f363d9da77a1f4c42f'
-  '202f3ba9f71b98fa87b58d34ec8456ed18134a7f68fb37f61469d369261a28cf'
-  'c19b69bba9bf59683e784987663c1c1f0ebfc99d5050bda0b041b14f4cb0c7bc'
-  'd133ef2daeb2f3e6a2359850d1ece08e2944c505ac08ff219ef59294e9df10a2'
+  'e881f39bfe40ca6c9b098863a312eb12f05a84e1292a2558d39fb9272ae81dcd'
+  'e60a47062da106c331cdfe40da22e6ecbf01170f9a7f8d5f810b03be6a6b93bd'
+  'fece6bf073b19ae96e80bd2eac3499443a85546f134200010f7d8dc275a10344'
+  'efea010bffe89a079ef523433af2474e54b88222161c36e55ae7ebbdfd38885d'
   'e732361371cec88fdd74a773be9bf6e8062b1179e4829bf65c9a6f7e2bbe3518'
-  'd58afa2bb1c80b32dfb158734d657c79a936153d557679d8d5656b9b590d865f'
-  '07b0cbe87d08ce9272c15870acfc4f8a467990fc1b4405329e96d76c23f0fc58'
+  'ee153cb75fb833d54c0026c1ef7dd16937887952603d45036cb4a623c514c637'
+  'c40947ad380225d3330afd4ac9c227e37f37aa81d290effac9cde0c96273da7a'
   '328fc86db171eead5b6a0a4e261cb652c4d452b5ed82704b9844a9ff3da25399'
   'cc2dce94d6d34b63dab273d9293c7644a6d4677f7b234e1551f64db35238bef0'
   'a24c846ee68b9d071431e23447c8eacad554fdda1954d626656b7fde3a415d14'
   'd0178e2750fcd13b6c5360edafa49d95607b2198850ecb40873f83bfd5a70092'
+  'fffe6dbd6301f636d045aaa6fdee9400ad11ca8fbb4d3261942f530ed6eb0ec2'
+  'a0bd67185e7c7c08985f2000a9d23e41f903419b52cbb0d818745d338be6fd84'
+  'a9d06c9a5501485f82f0936fa2ddd7ac2d5303e3e5b932f6c152cc0e3c1a6953'
+  '945f78f60df1a94612f0b34cfe871355e59a89bfcbf6e764b559888078adfe51'
+  'c6040d7b5d7853e3c16343354d61906822b97b572c0d88d608522ac09ca031b5'
+  '62c8e5c4a0d71cf6221c211c77e5a059fc35b493a80083d8395eeca896cf5312'
   'd989e594b544abfc0924ca9d1554f4cac215a78d8612a4e935cc89511677fa21'
-  '262a3789085e2e3e1eb80c4a59be3d36e280a566c536ff5ec4e3b0e971eaeb3b'
 )
 
 pkgdesc="Bleeding-edge Wine build (Staging, WoW64, Wayland)"
@@ -164,8 +174,30 @@ prepare() {
   # https://gitlab.winehq.org/wine/wine/-/merge_requests/11069
   patch -Np1 -i "${srcdir}/kernelbase-Handle-misaligned-stack-in-OpenThread.patch"
 
-  # winewayland fixes & improvements from Proton-EM
-  patch -Np1 -i "${srcdir}/proton-em-winewayland.patch"
+  # server: Keep a failed erase pending until WM_ERASEBKGND succeeds.
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12751
+  patch -Np1 -i "${srcdir}/12751.patch"
+
+  # winewayland: Keep undecorated popups owned by a fullscreen window as subsurfaces. 
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12754
+  patch -Np1 -i "${srcdir}/12754.patch"
+
+  # win32u: Disable DPI scaling for display modes smaller than 1024x768.
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12755
+  patch -Np1 -i "${srcdir}/12755.patch"
+
+  # win32u: Don't scale the client surface of exclusive fullscreen windows by their DPI.
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12793
+  patch -Np1 -i "${srcdir}/12793.patch"
+
+  # win32u: Add unrolled version of blend_argb{_alpha} to allow auto-vectorization.
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12870
+  patch -Np1 -i "${srcdir}/12870.patch"
+
+  # server: Queue WM_MOUSEMOVE from set_cursor_pos() at discrete intervals
+  # https://gitlab.winehq.org/wine/wine/-/merge_requests/12894
+  patch -Np1 -i "${srcdir}/12894.patch"
+
 
   ./dlls/winevulkan/make_vulkan
   ./tools/make_requests

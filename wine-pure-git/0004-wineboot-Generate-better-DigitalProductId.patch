@@ -1,4 +1,4 @@
-From 7e90f6ed190c67955c80cd1f4e764c5c3b917ac9 Mon Sep 17 00:00:00 2001
+From 1750984617db210b8b7286b9a3231698a9689f82 Mon Sep 17 00:00:00 2001
 From: Paul Gofman <pgofman@codeweavers.com>
 Date: Fri, 7 Feb 2025 22:28:26 +0300
 Subject: [PATCH 4/5] wineboot: Generate better DigitalProductId.
@@ -9,7 +9,7 @@ Signed-off-by: Vasiliy Stelmachenok <ventureo@cachyos.org>
  1 file changed, 46 insertions(+)
 
 diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
-index 523e7859d78..480e68fd68b 100644
+index 12b4c1495d6..38660446621 100644
 --- a/programs/wineboot/wineboot.c
 +++ b/programs/wineboot/wineboot.c
 @@ -79,6 +79,8 @@
@@ -21,7 +21,7 @@ index 523e7859d78..480e68fd68b 100644
  #include "resource.h"
  
  WINE_DEFAULT_DEBUG_CHANNEL(wineboot);
-@@ -1846,6 +1848,49 @@ static void usage( int status )
+@@ -1887,6 +1889,49 @@ static void usage( int status )
      exit( status );
  }
  
@@ -71,7 +71,7 @@ index 523e7859d78..480e68fd68b 100644
  int __cdecl main( int argc, char *argv[] )
  {
      /* First, set the current directory to SystemRoot */
-@@ -1959,6 +2004,7 @@ int __cdecl main( int argc, char *argv[] )
+@@ -1997,6 +2042,7 @@ int __cdecl main( int argc, char *argv[] )
      }
      if (init || update) update_wineprefix( update );
  
@@ -80,5 +80,5 @@ index 523e7859d78..480e68fd68b 100644
      create_known_dlls();
      initialize_internet();
 -- 
-2.54.0
+2.56.1
 

@@ -1,0 +1,79 @@
+From 5c3c0c37af34f156d4bde51520bd2d2eb73894fa Mon Sep 17 00:00:00 2001
+From: Vibhav Pant <vpant@codeweavers.com>
+Date: Wed, 2 Dec 2026 20:36:33 +0530
+Subject: [PATCH] win32u: Add unrolled version of blend_argb{_alpha} to allow
+ auto-vectorization.
+
+Signed-off-by: Vibhav Pant <vpant@codeweavers.com>
+---
+ dlls/win32u/dibdrv/primitives.c | 38 +++++++++++++++++++++++++++++----
+ 1 file changed, 34 insertions(+), 4 deletions(-)
+
+diff --git a/dlls/win32u/dibdrv/primitives.c b/dlls/win32u/dibdrv/primitives.c
+index 3ed35d8ebd3..12a5e5d9e08 100644
+--- a/dlls/win32u/dibdrv/primitives.c
++++ b/dlls/win32u/dibdrv/primitives.c
+@@ -4652,6 +4652,22 @@ static inline DWORD blend_argb( DWORD dst, DWORD src )
+             (alpha + ((BYTE)(dst >> 24) * (255 - alpha) + 127) / 255) << 24);
+ }
+ 
++static inline void blend_argb_pixels( DWORD *dst, const DWORD *src, INT len )
++{
++    INT i;
++
++    for (i = 0; i <= len - 4; i += 4)
++    {
++        dst[i] = blend_argb( dst[i], src[i] );
++        dst[i + 1] = blend_argb( dst[i + 1], src[i + 1] );
++        dst[i + 2] = blend_argb( dst[i + 2], src[i + 2] );
++        dst[i + 3] = blend_argb( dst[i + 3], src[i + 3] );
++    }
++
++    for(; i < len; i++)
++        dst[i] = blend_argb( dst[i], src[i] );
++}
++
+ static inline DWORD blend_argb_alpha( DWORD dst, DWORD src, DWORD alpha )
+ {
+     BYTE b = ((BYTE)src         * alpha + 127) / 255;
+@@ -4664,6 +4680,22 @@ static inline DWORD blend_argb_alpha( DWORD dst, DWORD src, DWORD alpha )
+             (alpha + ((BYTE)(dst >> 24) * (255 - alpha) + 127) / 255) << 24);
+ }
+ 
++static inline void blend_argb_alpha_pixels( DWORD *dst, const DWORD *src, DWORD alpha, INT len )
++{
++    INT i;
++
++    for (i = 0; i <= len - 4; i += 4)
++    {
++        dst[i] = blend_argb_alpha( dst[i], src[i], alpha );
++        dst[i + 1] = blend_argb_alpha( dst[i + 1], src[i + 1], alpha );
++        dst[i + 2] = blend_argb_alpha( dst[i + 2], src[i + 2], alpha );
++        dst[i + 3] = blend_argb_alpha( dst[i + 3], src[i + 3], alpha );
++    }
++
++    for(; i < len; i++)
++        dst[i] = blend_argb_alpha( dst[i], src[i], alpha );
++}
++
+ static inline DWORD blend_rgb( BYTE dst_r, BYTE dst_g, BYTE dst_b, DWORD src, BLENDFUNCTION blend )
+ {
+     if (blend.AlphaFormat & AC_SRC_ALPHA)
+@@ -4696,12 +4728,10 @@ static void blend_rects_8888(const dib_info *dst, int num, const RECT *rc,
+         {
+             if (blend.SourceConstantAlpha == 255)
+                 for (y = rc->top; y < rc->bottom; y++, dst_ptr += dst->stride / 4, src_ptr += src->stride / 4)
+-                    for (x = 0; x < rc->right - rc->left; x++)
+-                        dst_ptr[x] = blend_argb( dst_ptr[x], src_ptr[x] );
++                    blend_argb_pixels( dst_ptr, src_ptr, rc->right - rc->left );
+             else
+                 for (y = rc->top; y < rc->bottom; y++, dst_ptr += dst->stride / 4, src_ptr += src->stride / 4)
+-                    for (x = 0; x < rc->right - rc->left; x++)
+-                        dst_ptr[x] = blend_argb_alpha( dst_ptr[x], src_ptr[x], blend.SourceConstantAlpha );
++                    blend_argb_alpha_pixels( dst_ptr, src_ptr, blend.SourceConstantAlpha, rc->right - rc->left );
+         }
+         else if (src->compression == BI_RGB)
+             for (y = rc->top; y < rc->bottom; y++, dst_ptr += dst->stride / 4, src_ptr += src->stride / 4)
+-- 
+GitLab
+

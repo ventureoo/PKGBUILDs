@@ -1,4 +1,4 @@
-From 24ac3d56ce9ec4015381015e52c7ab4fd83fd1a3 Mon Sep 17 00:00:00 2001
+From ac17629665f0290f8279f559951e74d2d6b4164a Mon Sep 17 00:00:00 2001
 From: Paul Gofman <pgofman@codeweavers.com>
 Date: Fri, 7 Feb 2025 22:29:49 +0300
 Subject: [PATCH 5/5] wineboot: Load root certificates on prefix update.
@@ -10,7 +10,7 @@ Signed-off-by: Vasiliy Stelmachenok <ventureo@cachyos.org>
  2 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/programs/wineboot/Makefile.in b/programs/wineboot/Makefile.in
-index 2d3b4dc2bde..989161a1e8b 100644
+index 6e0c91dbaf6..ba71e046795 100644
 --- a/programs/wineboot/Makefile.in
 +++ b/programs/wineboot/Makefile.in
 @@ -1,6 +1,6 @@
@@ -18,14 +18,14 @@ index 2d3b4dc2bde..989161a1e8b 100644
  IMPORTS   = uuid rpcrt4 advapi32 ws2_32 kernelbase
 -DELAYIMPORTS = shell32 shlwapi version user32 gdi32 setupapi newdev wininet
 +DELAYIMPORTS = shell32 shlwapi version user32 gdi32 setupapi newdev wininet crypt32
+ ENABLE_ARCHS = $(HOST_ARCH)
  
  EXTRADLLFLAGS = -mconsole
- 
 diff --git a/programs/wineboot/wineboot.c b/programs/wineboot/wineboot.c
-index 480e68fd68b..66d594334d3 100644
+index 38660446621..8234c1e587e 100644
 --- a/programs/wineboot/wineboot.c
 +++ b/programs/wineboot/wineboot.c
-@@ -1692,6 +1692,14 @@ static void update_win_version(void)
+@@ -1733,6 +1733,14 @@ static void update_win_version(void)
      }
  }
  
@@ -40,7 +40,7 @@ index 480e68fd68b..66d594334d3 100644
  /* execute rundll32 on the wine.inf file if necessary */
  static void update_wineprefix( BOOL force )
  {
-@@ -1747,6 +1755,7 @@ static void update_wineprefix( BOOL force )
+@@ -1788,6 +1796,7 @@ static void update_wineprefix( BOOL force )
          install_root_pnp_devices();
          update_user_profile();
          update_win_version();
@@ -49,5 +49,5 @@ index 480e68fd68b..66d594334d3 100644
          TRACE( "wine: configuration in %s has been updated.\n", debugstr_w(prettyprint_configdir()) );
      }
 -- 
-2.54.0
+2.56.1
 

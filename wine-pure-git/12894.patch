@@ -1,0 +1,346 @@
+From 6d4bf8704fa330318fd26350dc330aa765635ae2 Mon Sep 17 00:00:00 2001
+From: Paul Gofman <pgofman@codeweavers.com>
+Date: Thu, 3 Dec 2026 10:08:31 -0600
+Subject: [PATCH 1/2] user32/tests: Test WM_MOUSEMOVE delay aftet
+ SetCursorPos().
+
+---
+ dlls/user32/tests/input.c | 68 +++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 65 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/user32/tests/input.c b/dlls/user32/tests/input.c
+index 7a352639a89..bc7d9a537e2 100644
+--- a/dlls/user32/tests/input.c
++++ b/dlls/user32/tests/input.c
+@@ -571,15 +571,16 @@ static inline BOOL is_mouse_message( UINT message )
+     return (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST);
+ }
+ 
+-#define create_foreground_window( a ) create_foreground_window_( __FILE__, __LINE__, a, 5 )
+-static HWND create_foreground_window_( const char *file, int line, BOOL fullscreen, UINT retries )
++#define create_foreground_window_of_class( a, class ) create_foreground_window_( __FILE__, __LINE__, a, 5, class )
++#define create_foreground_window( a ) create_foreground_window_of_class( a, L"static" )
++static HWND create_foreground_window_( const char *file, int line, BOOL fullscreen, UINT retries, const WCHAR *class )
+ {
+     for (;;)
+     {
+         HWND hwnd;
+         BOOL ret;
+ 
+-        hwnd = CreateWindowW( L"static", NULL, WS_POPUP | (fullscreen ? 0 : WS_VISIBLE),
++        hwnd = CreateWindowW( class, NULL, WS_POPUP | (fullscreen ? 0 : WS_VISIBLE),
+                               100, 100, 200, 200, NULL, NULL, NULL, NULL );
+         ok_(file, line)( hwnd != NULL, "CreateWindowW failed, error %lu\n", GetLastError() );
+ 
+@@ -6354,6 +6355,14 @@ static void test_ClipCursor( char **argv )
+ 
+ static void test_SetCursorPos(void)
+ {
++    BOOL delayed, found;
++    DWORD start_tick;
++    unsigned int i;
++    WNDCLASSW cls;
++    HWND hwnd;
++    POINT pt;
++    MSG msg;
++
+     RECT clip_rect = {50, 50, 51, 51};
+     POINT pos, expect_pos = {50, 50};
+ 
+@@ -6491,6 +6500,59 @@ static void test_SetCursorPos(void)
+     ok_point( expect_pos, pos );
+ 
+     ok_ret( 1, ClipCursor( NULL ) );
++
++    memset( &cls, 0, sizeof(cls) );
++    cls.lpfnWndProc = DefWindowProcW;
++    cls.hInstance = GetModuleHandleW( NULL );
++    cls.lpszClassName = L"test_class";
++    RegisterClassW(&cls);
++
++    hwnd = create_foreground_window_of_class( FALSE, L"test_class" );
++    wait_messages( 100, FALSE );
++    pump_messages();
++
++    delayed = FALSE;
++    for (i = 0; i < 30; ++i)
++    {
++        unsigned int v = 150 + i;
++
++        SetCursorPos( v, v );
++        found = FALSE;
++        while (PeekMessageW( &msg, 0, 0, 0, PM_REMOVE ))
++        {
++            if (msg.message == WM_MOUSEMOVE)
++            {
++                found = TRUE;
++                break;
++            }
++        }
++        if (!found)
++        {
++            GetCursorPos( &pt );
++            ok( pt.x == v && pt.y == v, "got (%ld, %ld), expected (%d, %d).\n", pt.x, pt.y, v, v );
++            delayed = TRUE;
++            break;
++        }
++    }
++    todo_wine ok( delayed || broken( !delayed ) /* Before Win10 1709. */, "SetCursorPos triggers WM_MOUSEMOVE at once.\n" );
++    if (delayed)
++    {
++        start_tick = GetTickCount();
++        found = FALSE;
++        while (GetTickCount() - start_tick < 1000)
++        {
++            Sleep(1);
++            if (PeekMessageW( &msg, 0, 0, 0, PM_REMOVE ) && msg.message == WM_MOUSEMOVE)
++            {
++                found = TRUE;
++                break;
++            }
++        }
++        ok( found, "WM_MOUSEMOVE didn't arrive.\n" );
++    }
++    DestroyWindow( hwnd );
++    UnregisterClassW( cls.lpszClassName, cls.hInstance );
++    pump_messages();
+ }
+ 
+ static HANDLE ll_keyboard_event;
+-- 
+GitLab
+
+
+From e19969d2ae260c28c415c749b7d7e115ac7ef5f3 Mon Sep 17 00:00:00 2001
+From: Paul Gofman <pgofman@codeweavers.com>
+Date: Wed, 2 Dec 2026 20:01:01 -0600
+Subject: [PATCH 2/2] server: Queue WM_MOUSEMOVE from set_cursor_pos() at
+ discrete intervals.
+
+---
+ dlls/user32/tests/input.c |  2 +-
+ server/queue.c            | 65 +++++++++++++++++++++++++--------------
+ server/user.h             |  3 ++
+ server/winstation.c       |  2 ++
+ 4 files changed, 48 insertions(+), 24 deletions(-)
+
+diff --git a/dlls/user32/tests/input.c b/dlls/user32/tests/input.c
+index bc7d9a537e2..f14bfe7e1c3 100644
+--- a/dlls/user32/tests/input.c
++++ b/dlls/user32/tests/input.c
+@@ -6534,7 +6534,7 @@ static void test_SetCursorPos(void)
+             break;
+         }
+     }
+-    todo_wine ok( delayed || broken( !delayed ) /* Before Win10 1709. */, "SetCursorPos triggers WM_MOUSEMOVE at once.\n" );
++    ok( delayed || broken( !delayed ) /* Before Win10 1709. */, "SetCursorPos triggers WM_MOUSEMOVE at once.\n" );
+     if (delayed)
+     {
+         start_tick = GetTickCount();
+diff --git a/server/queue.c b/server/queue.c
+index 1d1a446a9ce..b5753be2133 100644
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -196,7 +196,8 @@ static unsigned int last_input_time;
+ static struct cursor_pos cursor_history[64];
+ static unsigned int cursor_history_latest;
+ 
+-static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue );
++static void prepend_cursor_history( int x, int y, unsigned int time, lparam_t info );
++static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue, int skip_history );
+ static void free_message( struct message *msg );
+ static void stop_key_repeat( struct desktop *desktop );
+ 
+@@ -489,7 +490,7 @@ static void queue_cursor_message( struct desktop *desktop, user_handle_t win, un
+     msg->x = desktop_shm->cursor.x;
+     msg->y = desktop_shm->cursor.y;
+     if (!(msg->win = win) && (input = desktop->foreground_input)) msg->win = input->shared->active;
+-    queue_hardware_message( desktop, msg, 1 );
++    queue_hardware_message( desktop, msg, 1, 0 );
+ }
+ 
+ static struct thread_input *get_desktop_cursor_thread_input( struct desktop *desktop )
+@@ -560,25 +561,38 @@ static void update_desktop_cursor_handle( struct desktop *desktop, struct thread
+     }
+ }
+ 
+-/* set the cursor position and queue the corresponding mouse message */
+-static void set_cursor_pos( struct desktop *desktop, int x, int y )
++static void set_cursor_pos_queue_message( void *private )
+ {
+     static const struct hw_msg_source source = { IMDT_UNAVAILABLE, IMO_SYSTEM };
+-    const struct rawinput_device *device;
++    struct desktop *desktop = private;
+     struct message *msg;
+ 
+-    if ((device = current->process->rawinput_mouse) && (device->flags & RIDEV_NOLEGACY))
+-    {
+-        update_desktop_cursor_pos( desktop, 0, x, y );
+-        return;
+-    }
++    desktop->update_cursor_pos_timeout = NULL;
+ 
+     if (!(msg = alloc_hardware_message( 0xff515700, source, get_tick_count(), 0 ))) return;
+ 
+     msg->msg = WM_MOUSEMOVE;
+-    msg->x   = x;
+-    msg->y   = y;
+-    queue_hardware_message( desktop, msg, 1 );
++    msg->x   = desktop->update_cursor_pos_x;
++    msg->y   = desktop->update_cursor_pos_y;
++    queue_hardware_message( desktop, msg, 1, 1 );
++}
++
++/* set the cursor position and queue the corresponding mouse message */
++static void set_cursor_pos( struct desktop *desktop, int x, int y )
++{
++    const struct rawinput_device *device;
++    static const timeout_t interval = TICKS_PER_SEC / 240;
++
++    update_desktop_cursor_pos( desktop, 0, x, y );
++    if ((device = current->process->rawinput_mouse) && (device->flags & RIDEV_NOLEGACY))
++        return;
++
++    prepend_cursor_history( x, y, get_tick_count(), 0xff515700 );
++    desktop->update_cursor_pos_x = x;
++    desktop->update_cursor_pos_y = y;
++    if (!desktop->update_cursor_pos_timeout)
++        desktop->update_cursor_pos_timeout = add_timeout_user( (current_time / interval + 1) * interval,
++                                                               set_cursor_pos_queue_message, desktop );
+ }
+ 
+ /* sync cursor position after window change */
+@@ -956,7 +970,7 @@ static void store_message_result( struct message_result *res, lparam_t result, u
+         if (!error && result)  /* rejected by the hook */
+             free_message( res->hardware_msg );
+         else
+-            queue_hardware_message( res->desktop, res->hardware_msg, 0 );
++            queue_hardware_message( res->desktop, res->hardware_msg, 0, 0 );
+ 
+         res->hardware_msg = NULL;
+     }
+@@ -1835,7 +1849,7 @@ static unsigned int get_rawinput_device_flags( struct process *process, struct m
+ }
+ 
+ /* queue a hardware message into a given thread input */
+-static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue )
++static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue, int skip_history )
+ {
+     desktop_shm_t *desktop_shm = desktop->shared;
+     user_handle_t win;
+@@ -1847,6 +1861,11 @@ static void queue_hardware_message( struct desktop *desktop, struct message *msg
+ 
+     update_desktop_key_state( desktop, msg->msg, msg->wparam );
+     last_input_time = get_tick_count();
++    if (msg->msg == WM_MOUSEMOVE && desktop->update_cursor_pos_timeout)
++    {
++        remove_timeout_user( desktop->update_cursor_pos_timeout );
++        desktop->update_cursor_pos_timeout = NULL;
++    }
+     if (msg->msg != WM_MOUSEMOVE) always_queue = 1;
+ 
+     switch ((msg_bit = get_hardware_msg_bit( msg->msg )))
+@@ -1858,7 +1877,7 @@ static void queue_hardware_message( struct desktop *desktop, struct message *msg
+             msg->lparam &= ~(KF_EXTENDED << 16);
+         break;
+     case QS_MOUSEMOVE:
+-        prepend_cursor_history( msg->x, msg->y, msg->time, msg_data->info );
++        if (!skip_history) prepend_cursor_history( msg->x, msg->y, msg->time, msg_data->info );
+         /* fallthrough */
+     case QS_MOUSEBUTTON:
+         if (update_desktop_cursor_pos( desktop, msg->win, msg->x, msg->y )) always_queue = 1;
+@@ -2149,7 +2168,7 @@ static void queue_rawinput_message( struct desktop *desktop, struct process *pro
+         msg->lparam = raw_msg->rawinput.device;
+     }
+ 
+-    queue_hardware_message( desktop, msg, 1 );
++    queue_hardware_message( desktop, msg, 1, 0 );
+ }
+ 
+ static void dispatch_rawinput_message( struct desktop *desktop, const struct rawinput_message *raw_msg )
+@@ -2290,10 +2309,10 @@ static int queue_mouse_message( struct desktop *desktop, user_handle_t win, cons
+         if (!(flags & ((1 << ARRAY_SIZE( messages )) - 1)))
+         {
+             if (!(wait = send_hook_ll_message( desktop, msg, WH_MOUSE_LL, wparam, sender )))
+-                queue_hardware_message( desktop, msg, 0 );
++                queue_hardware_message( desktop, msg, 0, 0 );
+         }
+         else if (!send_hook_ll_message( desktop, msg, WH_MOUSE_LL, wparam, NULL ))
+-            queue_hardware_message( desktop, msg, 0 );
++            queue_hardware_message( desktop, msg, 0, 0 );
+     }
+     return wait;
+ }
+@@ -2479,7 +2498,7 @@ static int queue_keyboard_message( struct desktop *desktop, user_handle_t win, c
+     msg->lparam = (flags << 16) | lparam | 1u /* repeat count */;
+ 
+     if (!(wait = send_hook_ll_message( desktop, msg, WH_KEYBOARD_LL, lparam | hook_vkey, sender )))
+-        queue_hardware_message( desktop, msg, 1 );
++        queue_hardware_message( desktop, msg, 1, 0 );
+ 
+     return wait;
+ }
+@@ -2538,7 +2557,7 @@ static void queue_pointer_message( struct pointer *pointer, int repeated )
+         msg->x         = desktop_shm->cursor.x;
+         msg->y         = desktop_shm->cursor.y;
+ 
+-        queue_hardware_message( desktop, msg, 1 );
++        queue_hardware_message( desktop, msg, 1, 0 );
+     }
+ 
+     if (!repeated && pointer->primary && (msg = alloc_hardware_message( 0xff515700, source, time, 0 )))
+@@ -2555,7 +2574,7 @@ static void queue_pointer_message( struct pointer *pointer, int repeated )
+         msg->y         = y;
+ 
+         if (!send_hook_ll_message( desktop, msg, WH_MOUSE_LL, 0, NULL ))
+-            queue_hardware_message( desktop, msg, 0 );
++            queue_hardware_message( desktop, msg, 0, 0 );
+     }
+ 
+     if (input->hw.msg != WM_POINTERUP)
+@@ -2639,7 +2658,7 @@ static void queue_custom_hardware_message( struct desktop *desktop, user_handle_
+     msg->x         = desktop_shm->cursor.x;
+     msg->y         = desktop_shm->cursor.y;
+ 
+-    queue_hardware_message( desktop, msg, 1 );
++    queue_hardware_message( desktop, msg, 1, 0 );
+ }
+ 
+ /* check message filter for a hardware message */
+diff --git a/server/user.h b/server/user.h
+index b0746a1666b..74ef2b0ff51 100644
+--- a/server/user.h
++++ b/server/user.h
+@@ -86,6 +86,9 @@ struct desktop
+     unsigned int         clip_flags;       /* last cursor clip flags */
+     user_handle_t        cursor_win;       /* window that contains the cursor */
+     desktop_shm_t       *shared;           /* desktop session shared memory */
++    struct timeout_user *update_cursor_pos_timeout; /* timeout for queueing WM_MOUSEMOVE for cursor pos change. */
++    int                  update_cursor_pos_x;       /* x of the last cursor pos update */
++    int                  update_cursor_pos_y;       /* y of the last cursor pos update */
+ };
+ 
+ /* user handles functions */
+diff --git a/server/winstation.c b/server/winstation.c
+index e2aad1edeb1..8e7a03a220e 100644
+--- a/server/winstation.c
++++ b/server/winstation.c
+@@ -283,6 +283,7 @@ static bool desktop_init( struct object *obj, const void *init_data )
+     desktop->clip_flags = 0;
+     desktop->cursor_win = 0;
+     desktop->alt_pressed = 0;
++    desktop->update_cursor_pos_timeout = NULL;
+     memset( &desktop->key_repeat, 0, sizeof(desktop->key_repeat) );
+     list_init( &desktop->threads );
+     list_init( &desktop->hotkeys );
+@@ -372,6 +373,7 @@ static void desktop_destroy( struct object *obj )
+     if (desktop->top_window) free_window_handle( desktop->top_window );
+     if (desktop->msg_window) free_window_handle( desktop->msg_window );
+     if (desktop->global_hooks) release_object( desktop->global_hooks );
++    if (desktop->update_cursor_pos_timeout) remove_timeout_user( desktop->update_cursor_pos_timeout );
+     if (desktop->close_timeout) remove_timeout_user( desktop->close_timeout );
+     if (desktop->key_repeat.timeout) remove_timeout_user( desktop->key_repeat.timeout );
+     release_object( desktop->winstation );
+-- 
+GitLab
+

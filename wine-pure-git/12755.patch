@@ -1,0 +1,256 @@
+From 3428c4fa684a657c1f35d36493148d1209c68997 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Johan=20Sj=C3=B6blom?= <sjoblom.johan@gmail.com>
+Date: Thu, 19 Nov 2026 18:34:41 +0100
+Subject: [PATCH 1/2] user32/tests: Test monitor DPI after changing to a mode
+ smaller than 1024x768.
+
+---
+ dlls/user32/tests/monitor.c | 98 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 98 insertions(+)
+
+diff --git a/dlls/user32/tests/monitor.c b/dlls/user32/tests/monitor.c
+index e80df343915..8570d864312 100644
+--- a/dlls/user32/tests/monitor.c
++++ b/dlls/user32/tests/monitor.c
+@@ -4096,6 +4096,103 @@ static BOOL set_display_settings( HMONITOR monitor, UINT width, UINT height )
+     return !ret;
+ }
+ 
++static UINT get_primary_effective_dpi( HMONITOR *monitor )
++{
++    static const POINT origin = {0, 0};
++    DPI_AWARENESS_CONTEXT old_ctx;
++    UINT dpi_x = 0, dpi_y = 0;
++    BOOL ret;
++
++    old_ctx = pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 );
++    *monitor = MonitorFromPoint( origin, MONITOR_DEFAULTTOPRIMARY );
++    ret = pGetDpiForMonitorInternal( *monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y );
++    ok( ret, "GetDpiForMonitorInternal failed, error %lu\n", GetLastError() );
++    ok( dpi_x == dpi_y, "got MDT_EFFECTIVE_DPI %ux%u\n", dpi_x, dpi_y );
++    pSetThreadDpiAwarenessContext( old_ctx );
++
++    return dpi_x;
++}
++
++static void test_monitor_dpi_mode_change(void)
++{
++    static const struct { UINT width; UINT height; } small_modes[] = {{800, 600}, {640, 480}};
++    MONITORINFO mi = {.cbSize = sizeof(mi)};
++    DPI_AWARENESS_CONTEXT old_ctx;
++    int min = 0, cur = 0, max = 0, step_min, step_cur, step_max;
++    UINT i, dpi, scaled_dpi;
++    HMONITOR monitor;
++    BOOL ret;
++
++    if (!pGetDpiForMonitorInternal || !pSetThreadDpiAwarenessContext)
++    {
++        win_skip( "GetDpiForMonitorInternal / SetThreadDpiAwarenessContext not found, skipping tests\n" );
++        return;
++    }
++
++    get_primary_effective_dpi( &monitor );
++    /* native only allows DPI scaling at 1024x768 and above */
++    if (!set_display_settings( monitor, 1024, 768 ))
++    {
++        skip( "Cannot change display mode to 1024x768, skipping tests\n" );
++        return;
++    }
++
++    get_primary_effective_dpi( &monitor );
++    get_monitor_dpi_scale( monitor, &min, &cur, &max );
++    trace( "1024x768 relative scale steps min %d cur %d max %d\n", min, cur, max );
++    if (max > cur) set_monitor_dpi_scale( monitor, max );
++
++    scaled_dpi = get_primary_effective_dpi( &monitor );
++    trace( "1024x768 effective dpi %u\n", scaled_dpi );
++    if (scaled_dpi == USER_DEFAULT_SCREEN_DPI)
++    {
++        skip( "Cannot scale the primary monitor above %u dpi, skipping tests\n", USER_DEFAULT_SCREEN_DPI );
++        goto done;
++    }
++
++    for (i = 0; i < ARRAY_SIZE(small_modes); i++)
++    {
++        winetest_push_context( "%ux%u", small_modes[i].width, small_modes[i].height );
++
++        if (!set_display_settings( monitor, small_modes[i].width, small_modes[i].height ))
++        {
++            skip( "Cannot change display mode\n" );
++            winetest_pop_context();
++            continue;
++        }
++
++        dpi = get_primary_effective_dpi( &monitor );
++        get_monitor_dpi_scale( monitor, &step_min, &step_cur, &step_max );
++        trace( "effective dpi %u, relative scale steps min %d cur %d max %d\n", dpi, step_min, step_cur, step_max );
++        todo_wine
++        ok( dpi == USER_DEFAULT_SCREEN_DPI, "got MDT_EFFECTIVE_DPI %u\n", dpi );
++
++        /* a DPI unaware fullscreen application must see the whole mode */
++        old_ctx = pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_UNAWARE );
++        ret = GetMonitorInfoW( monitor, &mi );
++        ok( ret, "GetMonitorInfoW failed, error %lu\n", GetLastError() );
++        todo_wine
++        ok( mi.rcMonitor.right - mi.rcMonitor.left == small_modes[i].width &&
++            mi.rcMonitor.bottom - mi.rcMonitor.top == small_modes[i].height,
++            "got unaware monitor rect %s\n", wine_dbgstr_rect( &mi.rcMonitor ) );
++        dpi = pGetDpiForSystem();
++        trace( "unaware system dpi %u\n", dpi );
++        pSetThreadDpiAwarenessContext( old_ctx );
++
++        winetest_pop_context();
++    }
++
++    /* the scaling is restored when going back to a larger mode */
++    ret = set_display_settings( monitor, 1024, 768 );
++    ok( ret, "Failed to restore 1024x768\n" );
++    dpi = get_primary_effective_dpi( &monitor );
++    ok( dpi == scaled_dpi, "got MDT_EFFECTIVE_DPI %u, expected %u\n", dpi, scaled_dpi );
++
++done:
++    if (max > cur) set_monitor_dpi_scale( monitor, cur );
++    ChangeDisplaySettingsExW( NULL, NULL, 0, 0, NULL );
++}
++
+ static void test_monitor_dpi(void)
+ {
+     struct monitor_info infos[64] = {{0}}, phys_infos[ARRAY_SIZE(infos)] = {{0}};
+@@ -4313,6 +4410,7 @@ START_TEST(monitor)
+     test_DisplayConfigSetDeviceInfo();
+     test_EnumDisplayMonitors();
+     test_monitor_dpi();
++    test_monitor_dpi_mode_change();
+     test_monitors();
+     test_work_area();
+     test_display_config();
+-- 
+GitLab
+
+
+From 96476581e0aac0ac4396350b3bb335b4c6189ba4 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Johan=20Sj=C3=B6blom?= <sjoblom.johan@gmail.com>
+Date: Thu, 19 Nov 2026 18:34:41 +0100
+Subject: [PATCH 2/2] win32u: Disable DPI scaling for display modes smaller
+ than 1024x768.
+
+Native doesn't scale such display modes. With a high DPI configured, a
+DPI unaware application that changed to one of them was seeing a monitor
+smaller than the mode it had just set.
+
+StarCraft changes to 640x480, and was then only reacting to the mouse in
+the top-left part of the screen.
+
+The DPI awareness tests were using 800x600 on Wine, use a display mode
+that supports DPI scaling there too. As 1024x768 is the native mode on
+the CI, the angular and raw DPI tests succeed there, so only mark them
+as todo when the display mode is scaled or, for threads that aren't per
+monitor DPI aware, when the monitor is scaled relative to the system
+DPI.
+---
+ dlls/user32/tests/monitor.c | 31 ++++++++++++++++++-------------
+ dlls/win32u/sysparams.c     |  5 +++++
+ 2 files changed, 23 insertions(+), 13 deletions(-)
+
+diff --git a/dlls/user32/tests/monitor.c b/dlls/user32/tests/monitor.c
+index 8570d864312..b530f9885e7 100644
+--- a/dlls/user32/tests/monitor.c
++++ b/dlls/user32/tests/monitor.c
+@@ -3611,8 +3611,10 @@ static void test_monitor_dpi_awareness( const struct monitor_info *infos, UINT c
+         }
+         else if (monitor_aware)
+         {
+-            todo_wine ok( fabs( x - system_dpi * scale_x ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI x %u\n", x );
+-            todo_wine ok( fabs( y - system_dpi * scale_y ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI y %u\n", y );
++            todo_wine_if(scale_x != 1.0)
++            ok( fabs( x - system_dpi * scale_x ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI x %u\n", x );
++            todo_wine_if(scale_y != 1.0)
++            ok( fabs( y - system_dpi * scale_y ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI y %u\n", y );
+         }
+         else if (!is_virtual)
+         {
+@@ -3621,8 +3623,10 @@ static void test_monitor_dpi_awareness( const struct monitor_info *infos, UINT c
+         }
+         else
+         {
+-            todo_wine ok( fabs( x - system_dpi * scale_x * 100 / scale ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI x %d\n", x );
+-            todo_wine ok( fabs( y - system_dpi * scale_y * 100 / scale ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI y %d\n", y );
++            todo_wine_if(scale_x != 1.0 || scale != 100)
++            ok( fabs( x - system_dpi * scale_x * 100 / scale ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI x %d\n", x );
++            todo_wine_if(scale_y != 1.0 || scale != 100)
++            ok( fabs( y - system_dpi * scale_y * 100 / scale ) < system_dpi * 0.05, "got MDT_ANGULAR_DPI y %d\n", y );
+         }
+ 
+         ret = pGetDpiForMonitorInternal( info->handle, MDT_RAW_DPI, &x, &y );
+@@ -3639,8 +3643,10 @@ static void test_monitor_dpi_awareness( const struct monitor_info *infos, UINT c
+         }
+         else if (monitor_aware)
+         {
+-            todo_wine ok( fabs( x - system_dpi * scale_x ) < system_dpi * 0.05, "got MDT_RAW_DPI x %u\n", x );
+-            todo_wine ok( fabs( y - system_dpi * scale_y ) < system_dpi * 0.05, "got MDT_RAW_DPI y %u\n", y );
++            todo_wine_if(scale_x != 1.0)
++            ok( fabs( x - system_dpi * scale_x ) < system_dpi * 0.05, "got MDT_RAW_DPI x %u\n", x );
++            todo_wine_if(scale_y != 1.0)
++            ok( fabs( y - system_dpi * scale_y ) < system_dpi * 0.05, "got MDT_RAW_DPI y %u\n", y );
+         }
+         else if (!is_virtual)
+         {
+@@ -3649,8 +3655,10 @@ static void test_monitor_dpi_awareness( const struct monitor_info *infos, UINT c
+         }
+         else
+         {
+-            todo_wine ok( fabs( x - system_dpi * scale_x * 100 / scale ) < system_dpi * 0.05, "got MDT_RAW_DPI x %d\n", x );
+-            todo_wine ok( fabs( y - system_dpi * scale_y * 100 / scale ) < system_dpi * 0.05, "got MDT_RAW_DPI y %d\n", y );
++            todo_wine_if(scale_x != 1.0 || scale != 100)
++            ok( fabs( x - system_dpi * scale_x * 100 / scale ) < system_dpi * 0.05, "got MDT_RAW_DPI x %d\n", x );
++            todo_wine_if(scale_y != 1.0 || scale != 100)
++            ok( fabs( y - system_dpi * scale_y * 100 / scale ) < system_dpi * 0.05, "got MDT_RAW_DPI y %d\n", y );
+         }
+ 
+ 
+@@ -4164,14 +4172,12 @@ static void test_monitor_dpi_mode_change(void)
+         dpi = get_primary_effective_dpi( &monitor );
+         get_monitor_dpi_scale( monitor, &step_min, &step_cur, &step_max );
+         trace( "effective dpi %u, relative scale steps min %d cur %d max %d\n", dpi, step_min, step_cur, step_max );
+-        todo_wine
+         ok( dpi == USER_DEFAULT_SCREEN_DPI, "got MDT_EFFECTIVE_DPI %u\n", dpi );
+ 
+         /* a DPI unaware fullscreen application must see the whole mode */
+         old_ctx = pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_UNAWARE );
+         ret = GetMonitorInfoW( monitor, &mi );
+         ok( ret, "GetMonitorInfoW failed, error %lu\n", GetLastError() );
+-        todo_wine
+         ok( mi.rcMonitor.right - mi.rcMonitor.left == small_modes[i].width &&
+             mi.rcMonitor.bottom - mi.rcMonitor.top == small_modes[i].height,
+             "got unaware monitor rect %s\n", wine_dbgstr_rect( &mi.rcMonitor ) );
+@@ -4357,9 +4363,8 @@ static void test_monitor_dpi(void)
+     {
+         int min = 0, max = 0, cur = 0;
+ 
+-        /* native disables DPI scaling when resolution is below 1024x768, but Wine default CI resolution is 1024x768 */
+-        if (winetest_platform_is_wine) set_display_settings( infos[i].handle, 800, 600 );
+-        else set_display_settings( infos[i].handle, 1024, 768 );
++        /* DPI scaling is disabled when resolution is below 1024x768 */
++        set_display_settings( infos[i].handle, 1024, 768 );
+ 
+         get_monitor_infos( infos ); /* refresh infos as changing display settings may invalidate HMONITOR */
+ 
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index 890befc23df..831b58debcb 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -2346,6 +2346,11 @@ static UINT monitor_get_dpi( struct monitor *monitor, struct ratio *scale_x, str
+     if (!source || !(dpi = source->dpi)) dpi = system_dpi;
+     if (source && (source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
+     {
++        /* native disables DPI scaling for display modes smaller than 1024x768 */
++        if (min( source->current.dmPelsWidth, source->current.dmPelsHeight ) < 768 ||
++            max( source->current.dmPelsWidth, source->current.dmPelsHeight ) < 1024)
++            dpi = USER_DEFAULT_SCREEN_DPI;
++
+         x.num = source->physical.dmPelsWidth;
+         x.den = source->current.dmPelsWidth;
+         y.num = source->physical.dmPelsHeight;
+-- 
+GitLab
+

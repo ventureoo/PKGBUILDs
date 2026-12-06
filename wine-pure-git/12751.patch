@@ -1,0 +1,355 @@
+From d9861bdf800fb49644f89c843c3aa611873f2fbc Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Johan=20Sj=C3=B6blom?= <sjoblom.johan@gmail.com>
+Date: Fri, 20 Nov 2026 19:14:48 +0100
+Subject: [PATCH 1/2] user32/tests: Test that a failed erase stays pending
+ across paints.
+
+---
+ dlls/user32/tests/msg.c | 136 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 136 insertions(+)
+
+diff --git a/dlls/user32/tests/msg.c b/dlls/user32/tests/msg.c
+index ca18294d835..c6b74c58cdc 100644
+--- a/dlls/user32/tests/msg.c
++++ b/dlls/user32/tests/msg.c
+@@ -18307,6 +18307,141 @@ static void test_paintingloop(void)
+     DestroyWindow(hwnd);
+ }
+ 
++static unsigned int erase_count;
++static LRESULT erase_ret;
++
++static LRESULT WINAPI erase_wndproc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
++{
++    if (msg == WM_ERASEBKGND)
++    {
++        erase_count++;
++        return erase_ret;
++    }
++    return DefWindowProcA(hWnd, msg, wParam, lParam);
++}
++
++#define check_paint(hwnd, expect_erase, expect_count, todo) check_paint_(__LINE__, hwnd, \
++        expect_erase, expect_count, todo)
++static void check_paint_(int line, HWND hwnd, BOOL expect_erase, unsigned int expect_count,
++        BOOL todo)
++{
++    PAINTSTRUCT ps;
++
++    erase_count = 0;
++    BeginPaint(hwnd, &ps);
++    todo_wine_if(todo)
++    ok_(__FILE__, line)(ps.fErase == expect_erase, "got fErase %d, expected %d\n",
++            ps.fErase, expect_erase);
++    ok_(__FILE__, line)(erase_count == expect_count, "got erase_count %u, expected %u\n",
++            erase_count, expect_count);
++    EndPaint(hwnd, &ps);
++}
++
++/* when WM_ERASEBKGND returns 0, BeginPaint keeps reporting fErase until an erase succeeds */
++static void test_erase_pending(void)
++{
++    WNDCLASSA cls = {0};
++    HWND hwnd;
++    HRGN hrgn;
++
++    cls.lpfnWndProc = erase_wndproc;
++    cls.hInstance = GetModuleHandleA(0);
++    cls.hCursor = LoadCursorA(0, (LPCSTR)IDC_ARROW);
++    cls.lpszClassName = "TestErasePendingMsgClass";
++    register_class(&cls);
++
++    erase_ret = 1;
++
++    hwnd = CreateWindowExA(0, "TestErasePendingMsgClass", NULL, WS_POPUP | WS_VISIBLE,
++            0, 0, 100, 100, NULL, NULL, NULL, NULL);
++    ok(hwnd != NULL, "CreateWindowExA failed, error %ld.\n", GetLastError());
++    hrgn = CreateRectRgn(0, 0, 0, 0);
++    flush_events();
++
++    /* start from an erase that succeeds */
++    erase_ret = 1;
++    InvalidateRect(hwnd, NULL, TRUE);
++    check_paint(hwnd, FALSE, 1, FALSE);
++
++    /* WM_ERASEBKGND returns 0, so the erase stays pending */
++    erase_ret = 0;
++    InvalidateRect(hwnd, NULL, TRUE);
++    check_paint(hwnd, TRUE, 1, FALSE);
++
++    /* fErase stays set without an erase being requested, and no WM_ERASEBKGND is sent */
++    erase_ret = 0;
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    /* the return value doesn't matter, since no WM_ERASEBKGND is sent */
++    erase_ret = 1;
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    /* only an erase that succeeds clears it */
++    erase_ret = 1;
++    InvalidateRect(hwnd, NULL, TRUE);
++    check_paint(hwnd, FALSE, 1, FALSE);
++
++    /* and it stays cleared */
++    erase_ret = 1;
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, FALSE, 0, FALSE);
++
++    /* make the erase pending again */
++    erase_ret = 0;
++    InvalidateRect(hwnd, NULL, TRUE);
++    check_paint(hwnd, TRUE, 1, FALSE);
++
++    /* validating the window doesn't clear it */
++    InvalidateRect(hwnd, NULL, FALSE);
++    ValidateRect(hwnd, NULL);
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    /* neither does RDW_NOERASE */
++    InvalidateRect(hwnd, NULL, FALSE);
++    RedrawWindow(hwnd, NULL, 0, RDW_VALIDATE | RDW_NOERASE);
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    /* a pending erase doesn't make GetUpdateRgn or RDW_ERASENOW send WM_ERASEBKGND */
++    InvalidateRect(hwnd, NULL, FALSE);
++    erase_count = 0;
++    GetUpdateRgn(hwnd, hrgn, TRUE);
++    ok(erase_count == 0, "expected erase_count 0, got %u\n", erase_count);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    InvalidateRect(hwnd, NULL, FALSE);
++    erase_count = 0;
++    RedrawWindow(hwnd, NULL, 0, RDW_ERASENOW);
++    ok(erase_count == 0, "expected erase_count 0, got %u\n", erase_count);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    /* start again from an erase that succeeds */
++    erase_ret = 1;
++    InvalidateRect(hwnd, NULL, TRUE);
++    check_paint(hwnd, FALSE, 1, FALSE);
++
++    /* an erase that fails in GetUpdateRgn stays pending too */
++    erase_ret = 0;
++    InvalidateRect(hwnd, NULL, TRUE);
++    erase_count = 0;
++    GetUpdateRgn(hwnd, hrgn, TRUE);
++    ok(erase_count == 1, "expected erase_count 1, got %u\n", erase_count);
++
++    /* paint without invalidating again */
++    check_paint(hwnd, TRUE, 0, FALSE);
++
++    /* a later repaint */
++    InvalidateRect(hwnd, NULL, FALSE);
++    check_paint(hwnd, TRUE, 0, TRUE);
++
++    DeleteObject(hrgn);
++    DestroyWindow(hwnd);
++    UnregisterClassA(cls.lpszClassName, cls.hInstance);
++}
++
+ static const struct message NCRBUTTONDOWNSeq[] =
+ {
+     { EVENT_SYSTEM_CAPTURESTART, winevent_hook|wparam|lparam, 0, 0 },
+@@ -21924,6 +22059,7 @@ START_TEST(msg)
+     test_combobox_messages();
+     test_wmime_keydown_message();
+     test_paint_messages();
++    test_erase_pending();
+     run_in_temp_desktop(test_swp_paint_regions);
+     run_in_temp_desktop(test_swp_paint_region_on_show);
+     run_in_temp_desktop(test_swp_paint_region_on_extend_zerosize);
+-- 
+GitLab
+
+
+From 9ca909a212a5e0fcd569e4240424e8bf93373a6f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Johan=20Sj=C3=B6blom?= <sjoblom.johan@gmail.com>
+Date: Fri, 20 Nov 2026 20:16:50 +0100
+Subject: [PATCH 2/2] server: Keep a failed erase pending until WM_ERASEBKGND
+ succeeds.
+
+On Windows, once WM_ERASEBKGND returns 0, BeginPaint keeps reporting
+fErase until an erase succeeds.
+
+Wine forgot the failed erase when the window was validated or redrawn
+with RDW_NOERASE, and BeginPaint never recorded it.
+---
+ dlls/user32/tests/msg.c | 36 +++++++++++++++++-------------------
+ dlls/win32u/dce.c       |  7 +++++++
+ server/window.c         |  6 ++++--
+ 3 files changed, 28 insertions(+), 21 deletions(-)
+
+diff --git a/dlls/user32/tests/msg.c b/dlls/user32/tests/msg.c
+index c6b74c58cdc..0977374b933 100644
+--- a/dlls/user32/tests/msg.c
++++ b/dlls/user32/tests/msg.c
+@@ -18320,16 +18320,14 @@ static LRESULT WINAPI erase_wndproc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
+     return DefWindowProcA(hWnd, msg, wParam, lParam);
+ }
+ 
+-#define check_paint(hwnd, expect_erase, expect_count, todo) check_paint_(__LINE__, hwnd, \
+-        expect_erase, expect_count, todo)
+-static void check_paint_(int line, HWND hwnd, BOOL expect_erase, unsigned int expect_count,
+-        BOOL todo)
++#define check_paint(hwnd, expect_erase, expect_count) check_paint_(__LINE__, hwnd, \
++        expect_erase, expect_count)
++static void check_paint_(int line, HWND hwnd, BOOL expect_erase, unsigned int expect_count)
+ {
+     PAINTSTRUCT ps;
+ 
+     erase_count = 0;
+     BeginPaint(hwnd, &ps);
+-    todo_wine_if(todo)
+     ok_(__FILE__, line)(ps.fErase == expect_erase, "got fErase %d, expected %d\n",
+             ps.fErase, expect_erase);
+     ok_(__FILE__, line)(erase_count == expect_count, "got erase_count %u, expected %u\n",
+@@ -18361,67 +18359,67 @@ static void test_erase_pending(void)
+     /* start from an erase that succeeds */
+     erase_ret = 1;
+     InvalidateRect(hwnd, NULL, TRUE);
+-    check_paint(hwnd, FALSE, 1, FALSE);
++    check_paint(hwnd, FALSE, 1);
+ 
+     /* WM_ERASEBKGND returns 0, so the erase stays pending */
+     erase_ret = 0;
+     InvalidateRect(hwnd, NULL, TRUE);
+-    check_paint(hwnd, TRUE, 1, FALSE);
++    check_paint(hwnd, TRUE, 1);
+ 
+     /* fErase stays set without an erase being requested, and no WM_ERASEBKGND is sent */
+     erase_ret = 0;
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* the return value doesn't matter, since no WM_ERASEBKGND is sent */
+     erase_ret = 1;
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* only an erase that succeeds clears it */
+     erase_ret = 1;
+     InvalidateRect(hwnd, NULL, TRUE);
+-    check_paint(hwnd, FALSE, 1, FALSE);
++    check_paint(hwnd, FALSE, 1);
+ 
+     /* and it stays cleared */
+     erase_ret = 1;
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, FALSE, 0, FALSE);
++    check_paint(hwnd, FALSE, 0);
+ 
+     /* make the erase pending again */
+     erase_ret = 0;
+     InvalidateRect(hwnd, NULL, TRUE);
+-    check_paint(hwnd, TRUE, 1, FALSE);
++    check_paint(hwnd, TRUE, 1);
+ 
+     /* validating the window doesn't clear it */
+     InvalidateRect(hwnd, NULL, FALSE);
+     ValidateRect(hwnd, NULL);
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* neither does RDW_NOERASE */
+     InvalidateRect(hwnd, NULL, FALSE);
+     RedrawWindow(hwnd, NULL, 0, RDW_VALIDATE | RDW_NOERASE);
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* a pending erase doesn't make GetUpdateRgn or RDW_ERASENOW send WM_ERASEBKGND */
+     InvalidateRect(hwnd, NULL, FALSE);
+     erase_count = 0;
+     GetUpdateRgn(hwnd, hrgn, TRUE);
+     ok(erase_count == 0, "expected erase_count 0, got %u\n", erase_count);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     InvalidateRect(hwnd, NULL, FALSE);
+     erase_count = 0;
+     RedrawWindow(hwnd, NULL, 0, RDW_ERASENOW);
+     ok(erase_count == 0, "expected erase_count 0, got %u\n", erase_count);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* start again from an erase that succeeds */
+     erase_ret = 1;
+     InvalidateRect(hwnd, NULL, TRUE);
+-    check_paint(hwnd, FALSE, 1, FALSE);
++    check_paint(hwnd, FALSE, 1);
+ 
+     /* an erase that fails in GetUpdateRgn stays pending too */
+     erase_ret = 0;
+@@ -18431,11 +18429,11 @@ static void test_erase_pending(void)
+     ok(erase_count == 1, "expected erase_count 1, got %u\n", erase_count);
+ 
+     /* paint without invalidating again */
+-    check_paint(hwnd, TRUE, 0, FALSE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     /* a later repaint */
+     InvalidateRect(hwnd, NULL, FALSE);
+-    check_paint(hwnd, TRUE, 0, TRUE);
++    check_paint(hwnd, TRUE, 0);
+ 
+     DeleteObject(hrgn);
+     DestroyWindow(hwnd);
+diff --git a/dlls/win32u/dce.c b/dlls/win32u/dce.c
+index 729b5b71596..23dbaced724 100644
+--- a/dlls/win32u/dce.c
++++ b/dlls/win32u/dce.c
+@@ -1720,6 +1720,13 @@ HDC WINAPI NtUserBeginPaint( HWND hwnd, PAINTSTRUCT *ps )
+ 
+     erase = send_erase( hwnd, flags, hrgn, &rect, &hdc );
+ 
++    /* the erase failed, tell the server so that it stays pending */
++    if (erase && (flags & UPDATE_ERASE))
++    {
++        flags = UPDATE_DELAYED_ERASE | UPDATE_NOCHILDREN;
++        get_update_flags( hwnd, NULL, &flags );
++    }
++
+     TRACE( "hdc = %p box = (%s), fErase = %d\n", hdc, wine_dbgstr_rect(&rect), erase );
+ 
+     if (!ps)
+diff --git a/server/window.c b/server/window.c
+index d6fe554c759..cc38a80026e 100644
+--- a/server/window.c
++++ b/server/window.c
+@@ -1541,7 +1541,7 @@ static void set_update_region( struct window *win, struct region *region )
+             inc_window_paint_count( win, -1 );
+             free_region( win->update_region );
+         }
+-        win->paint_flags &= ~(PAINT_ERASE | PAINT_DELAYED_ERASE | PAINT_NONCLIENT);
++        win->paint_flags &= ~(PAINT_ERASE | PAINT_NONCLIENT);
+         win->update_region = NULL;
+         if (region) free_region( region );
+     }
+@@ -1726,7 +1726,7 @@ static void redraw_window( struct window *win, struct region *region, unsigned i
+                 set_update_region( win, tmp );
+             }
+             if (flags & RDW_NOFRAME) validate_non_client( win );
+-            if (flags & RDW_NOERASE) win->paint_flags &= ~(PAINT_ERASE | PAINT_DELAYED_ERASE);
++            if (flags & RDW_NOERASE) win->paint_flags &= ~PAINT_ERASE;
+         }
+     }
+ 
+@@ -3124,6 +3124,8 @@ DECL_HANDLER(get_update_region)
+ 
+     if (reply->flags & (UPDATE_PAINT|UPDATE_INTERNALPAINT)) /* validate everything */
+     {
++        /* the client is about to erase, and reports back if that fails */
++        if (reply->flags & UPDATE_ERASE) win->paint_flags &= ~PAINT_DELAYED_ERASE;
+         validate_parents( win );
+         validate_whole_window( win );
+     }
+-- 
+GitLab
+
