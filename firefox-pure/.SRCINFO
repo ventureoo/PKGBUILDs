@@ -68,12 +68,12 @@ pkgbase = firefox-pure
 	source = firefox.desktop
 	source = org.mozilla.firefox.metainfo.xml
 	source = 0001-Install-under-remoting-name.patch
-	source = https://dev.gentoo.org/~juippis/mozilla/patchsets/firefox-162-patches-01.tar.xz
+	source = https://dev.gentoo.org/~juippis/mozilla/patchsets/firefox-162-patches-02.tar.xz
 	sha256sums = a153aa09209517df35a7adf2c74a2b91d10f0a7f39603387e6cd926c3074d635
 	sha256sums = cb00ea359d6daf37900102307be4f515f1b7ef9c98825c64cc55bb562449d0d8
 	sha256sums = 71fe797430198ac8c00b538dce537284cf526e48be0496698cf5a980d70c16da
 	sha256sums = 4e01a62e20026b67466943bad9dfba47874c5e1492375f8293aeb85ecedf2288
 	sha256sums = a7364ddb3b6eab922873f35731ed5cfb61e8022a35d54edd2f80b95a4f5625ed
-	sha256sums = 27b174d0ab545ab9b07cfbcbb55454e738d2022e79f6c9664e84e08e6f2b8dd3
+	sha256sums = bb1f349a2846d2daa1c49e995e120c9a1e78f399e3d3008afccde73ae00e17b1
 
 pkgname = firefox-pure
